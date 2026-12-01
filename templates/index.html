@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#e7ece4">
+  <title>DeepFake Detective</title>
+  <meta name="description" content="Local screening tool that estimates whether an uploaded image is a real photograph or AI-generated.">
+  <script>
+    (function () {
+      var t = null;
+      try { t = localStorage.getItem("dfd-theme"); } catch (e) {}
+      if (!t) t = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+      document.documentElement.setAttribute("data-theme", t);
+    })();
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,700&family=DM+Sans:wght@400;500;600&family=Caveat:wght@600&display=swap">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body id="top">
+  <a class="skip-link" href="#desk">Skip to the photo desk</a>
+
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="logo" href="#top"><span class="logo-mark" aria-hidden="true"></span>DeepFake Detective</a>
+      <nav class="site-nav" id="site-nav">
+        <a href="#desk">Photo desk</a>
+        <a href="#how-it-works">How it works</a>
+        <a href="#limits">Limits</a>
+      </nav>
+      <div class="header-tools">
+        <p class="model-status" id="model-status" role="status" title="Checking the local model…">
+          <span class="dot" aria-hidden="true"></span><span id="model-status-text">Checking the local model…</span>
+        </p>
+        <button class="icon-button" id="theme-toggle" type="button" aria-label="Switch between light and dark theme">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg>
+        </button>
+        <button class="menu-toggle" id="menu-toggle" type="button" aria-expanded="false" aria-controls="site-nav">Menu</button>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero container" id="desk" aria-label="Photo desk">
+      <div class="hero-copy">
+        <h1>Is this photo real, or made by AI?</h1>
+        <p class="lede">
+          Put a photo on the desk. A classifier running on your own computer looks it over and tells you
+          how sure it is. Treat the answer as a second opinion, not proof.
+        </p>
+        <p class="scribble">Your photo stays on this computer and is deleted right after the check.</p>
+        <p class="hint">JPG, JPEG or PNG, up to 10 MB. You can also drop a file anywhere on the page, or paste with Ctrl+V.</p>
+        <p class="form-error" id="client-error" role="alert" hidden></p>
+      </div>
+
+      <div class="bench">
+        <div class="polaroid" id="stage" data-state="empty">
+          <span class="tape" aria-hidden="true"></span>
+          <div class="photo-area">
+            <div class="dropzone" id="dropzone" tabindex="0" role="button" aria-label="Choose a photo. You can also drop or paste one.">
+              <input id="file-input" type="file" accept=".jpg,.jpeg,.png,image/jpeg,image/png" hidden>
+              <div class="dropzone-inner">
+                <svg class="drop-icon" viewBox="0 0 64 56" width="64" height="56" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M6 44c0 4 3 7 7 7h38c4 0 7-3 7-7"/><path d="M32 38V8"/><path d="M19 21l13-13 13 13"/>
+                </svg>
+                <p class="drop-title">Drop a photo here</p>
+                <p class="drop-sub">or pick one from your computer</p>
+                <button class="button on-paper" id="browse-button" type="button">Browse photos</button>
+              </div>
+            </div>
+
+            <div class="viewer" id="viewer" hidden>
+              <div class="frame" id="frame">
+                <img id="viewer-image" alt="">
+                <div class="scanline" aria-hidden="true"></div>
+                <div class="lens" id="lens" hidden aria-hidden="true"></div>
+              </div>
+            </div>
+            <div class="drop-overlay" aria-hidden="true">Drop it on the desk</div>
+          </div>
+          <div class="caption">
+            <p class="caption-text" id="caption-text">Nothing on the desk yet</p>
+            <p class="caption-meta" id="file-meta"></p>
+          </div>
+          <div class="stamp" id="stamp" hidden aria-hidden="true"></div>
+        </div>
+
+        <div class="toolbar" id="toolbar" hidden>
+          <button class="chip" id="lens-toggle" type="button" aria-pressed="true">Magnifier</button>
+          <label class="zoom" for="zoom-range">Zoom
+            <input id="zoom-range" type="range" min="2" max="8" step="0.5" value="3">
+            <output id="zoom-output" for="zoom-range">3×</output>
+          </label>
+          <span class="toolbar-actions">
+            <button class="link-button" id="replace-button" type="button">Replace</button>
+            <button class="link-button" id="remove-button" type="button">Remove</button>
+          </span>
+        </div>
+
+        <button class="button button-primary analyze-submit" id="analyze-button" type="button" hidden>Analyze this photo</button>
+        <p class="sr-only" id="sr-result" role="status"></p>
+      </div>
+    </section>
+
+    <section class="finding-wrap container" id="finding" data-open="false">
+      <div class="finding-clip">
+        <article class="finding" id="panel" aria-label="Analysis result">
+          <div id="panel-loading" hidden>
+            <p class="note-kicker">Field note</p>
+            <h2>Looking closely…</h2>
+            <div class="scan-bar" aria-hidden="true"></div>
+            <p class="muted">The photo is being classified on this computer. The first run can take a little longer.</p>
+          </div>
+
+          <div id="panel-result" hidden>
+            <div class="finding-grid">
+              <div class="finding-main">
+                <p class="note-kicker" id="result-message"></p>
+                <h2 class="verdict" id="result-label"></h2>
+                <p class="big" aria-hidden="true"><span id="conf-num">0.0</span>%<small>confidence</small></p>
+                <div class="split" aria-hidden="true">
+                  <span class="split-real" id="split-real"></span><span class="split-ai" id="split-ai"></span>
+                </div>
+                <div class="split-legend" aria-hidden="true">
+                  <span><i class="swatch swatch-real"></i>Real <b id="pct-real"></b></span>
+                  <span><i class="swatch swatch-ai"></i>AI-generated <b id="pct-ai"></b></span>
+                </div>
+              </div>
+              <div class="finding-side">
+                <dl class="facts">
+                  <div><dt>Processing time</dt><dd id="result-time"></dd></div>
+                  <div><dt>Model</dt><dd id="result-model"></dd></div>
+                </dl>
+                <p class="explanation" id="result-explanation"></p>
+                <p class="disclaimer" id="result-disclaimer"></p>
+                <button class="button button-secondary" id="another-button" type="button">Check another photo</button>
+              </div>
+            </div>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <section class="log container" id="log" hidden aria-label="Photos checked in this session">
+      <h2>On the desk lately</h2>
+      <p class="muted">Photos you checked this session. Pick one to look at it again. Nothing is saved once you close the page.</p>
+      <ul class="log-list" id="log-list"></ul>
+    </section>
+
+    <section class="info-section container" id="how-it-works">
+      <h2>How it works</h2>
+      <ol class="notes">
+        <li class="note note-sage">
+          <svg viewBox="0 0 56 52" width="48" height="44" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 36c0 5 3 8 7 8h28c4 0 7-3 7-8"/><path d="M28 32V8"/><path d="M17 19l11-11 11 11"/></svg>
+          <h3>Upload</h3>
+          <p>Choose a JPG, JPEG or PNG. The page checks the format and rejects empty files or files over 10 MB before anything is sent.</p>
+        </li>
+        <li class="note note-sand">
+          <svg viewBox="0 0 56 52" width="48" height="44" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="24" cy="22" r="13"/><path d="M34 32l12 12"/><path d="M18 22h12M24 16v12"/></svg>
+          <h3>Classify</h3>
+          <p>Flask passes the image to Organika/sdxl-detector. Its processor resizes it to 224 by 224 and the Swin classifier scores both labels.</p>
+        </li>
+        <li class="note note-blush">
+          <svg viewBox="0 0 56 52" width="48" height="44" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 8h36v32H24l-10 8v-8h-4z"/><path d="M19 24l7 7 12-13"/></svg>
+          <h3>Review</h3>
+          <p>You get the winning label, its confidence, the time taken, and a reminder that the score can be wrong.</p>
+        </li>
+      </ol>
+    </section>
+
+    <section class="info-section container" id="limits">
+      <h2>What this model can and cannot do</h2>
+      <div class="limits-grid">
+        <div class="limits-card limits-good">
+          <h3>Useful for</h3>
+          <ul><li>Ordinary photographs</li><li>SDXL-style generated pictures</li><li>A quick second opinion on a still image</li></ul>
+        </div>
+        <div class="limits-card limits-shaky">
+          <h3>Can be wrong on</h3>
+          <ul><li>Older or unfamiliar generators</li><li>Paintings and screenshots</li><li>Heavily edited images</li><li>Face swaps and video, which it does not analyze</li></ul>
+        </div>
+      </div>
+      <div class="faq">
+        <details>
+          <summary>What does the percentage mean?</summary>
+          <p>It is the softmax score of the label the model chose. A high number means the model was confident in that label. It does not prove the file is authentic or fake.</p>
+        </details>
+        <details>
+          <summary>Where does the model come from?</summary>
+          <p><a href="https://huggingface.co/Organika/sdxl-detector">Organika/sdxl-detector</a> is a Swin model fine-tuned from an earlier AI-art detector on Wikimedia photographs paired with SDXL images.</p>
+        </details>
+        <details>
+          <summary>Can I use it commercially?</summary>
+          <p>The model card limits use to non-commercial personal or educational use.</p>
+        </details>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer container">
+    <p>DeepFake Detective</p>
+    <p>Probabilistic image screening. Not proof of authenticity.</p>
+  </footer>
+
+  <script src="{{ url_for('static', filename='js/script.js') }}"></script>
+</body>
+</html>
