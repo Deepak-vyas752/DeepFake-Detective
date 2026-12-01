@@ -44,3 +44,15 @@ DeepFake-Detective/
 |   |   |-- script.js
 |   |-- images/
 |-- uploads/
+
+
+## Project Screenshots
+
+### Home Page
+![Home Page](screenshots/home.png)
+
+### AI Generated Image Detection
+![AI Generated Result](screenshots/ai-result.png)
+
+### Real Image Detection
+![Real Image Result](screenshots/real-result.png)
